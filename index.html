@@ -260,8 +260,8 @@ function stats(){
   const cnt={};S.winners.forEach(w=>{const k=fanKey(w);if(k&&k!=='c:')cnt[k]=(cnt[k]||0)+1});
   $('#s4').textContent=Object.values(cnt).filter(n=>n>1).length;
 }
-function filtered(list){
-  const q=$('#q').value.trim().toLowerCase(),mon=$('#mon').value,st=$('#st').value;
+function filtered(list,noSt){
+  const q=$('#q').value.trim().toLowerCase(),mon=$('#mon').value,st=noSt?'':$('#st').value;
   return list.filter(r=>(!q||hay(r).includes(q))&&(!mon||(r.date||'').startsWith(mon))&&(!st||(r.ship||r.status||'')===st)&&(!evFilter||r.eventId===evFilter||r.id===evFilter)).sort(byDate);
 }
 const who=id=>id?esc(names[id]||'同仁'):'';
@@ -300,16 +300,26 @@ function render(){
       const late=c.expire&&c.expire<today()&&(c.status||'已發放')==='已發放';
       return `<tr><td class="nw">${fmtD(c.date)}</td><td><b>${esc(fanLabel(c))}</b></td><td>${esc(c.realName)}</td><td>${esc(c.member)}</td><td class="r num nw">${money(c.amount)}</td><td>${esc(c.reason)}${c.eventId?`<div class="sm">${esc(evName(c.eventId))}</div>`:''}</td><td class="nw ${late?'':'sm'}" ${late?'style="color:var(--acc)"':''}>${fmtD(c.expire)}${late?'（已過期）':''}</td><td>${cTag(c.status)}</td><td class="sm">${who(c.by)}</td><td>${editBtn('credits',c.id)}</td></tr>`}).join('')}</tbody></table>`:'<div class="msg">目前沒有符合的購物金紀錄。</div>';
   }else{
-    const g={};
-    [...filtered(S.winners).map(r=>({...r,_t:'w'})),...filtered(S.credits).map(r=>({...r,_t:'c'}))].forEach(r=>{const k=fanKey(r)||'?';(g[k]=g[k]||[]).push(r)});
-    const fans=Object.values(g).map(L=>{L.sort(byDate);return L}).sort((a,b)=>b.length-a.length||(b[0].date||'').localeCompare(a[0].date||''));
-    rows=[['粉絲','真實姓名','日期','類型','內容','活動']];
-    h=fans.length?fans.map(L=>{
-      const f=L.find(r=>r.realName)||L[0],nw=L.filter(r=>r._t==='w').length,sc=L.filter(r=>r._t==='c').reduce((a,c)=>a+(+c.amount||0),0);
-      L.forEach(r=>rows.push([fanLabel(f),f.realName,r.date,r._t==='w'?'中獎':'購物金',r._t==='w'?r.prize:r.amount,evName(r.eventId)]));
+    const g={},evD=id=>(S.events.find(e=>e.id===id)||{}).date||'';
+    const parts=[];S.batches.forEach(b=>(b.list||[]).forEach(x=>parts.push({...x,eventId:b.eventId,date:evD(b.eventId),_t:'p'})));
+    [...filtered(S.winners,1).map(r=>({...r,_t:'w'})),...filtered(S.credits,1).map(r=>({...r,_t:'c'})),...filtered(parts,1)].forEach(r=>{const k=fanKey(r);if(!k||k==='c:')return;(g[k]=g[k]||[]).push(r)});
+    const mode=$('#st').value;
+    let fans=Object.values(g).map(L=>{L.sort(byDate);
+      const evs=new Set(L.filter(r=>r._t==='p').map(r=>r.eventId));
+      return {L,nw:L.filter(r=>r._t==='w').length,np:evs.size,evs}});
+    if(mode==='常中獎（2 次以上）')fans=fans.filter(f=>f.nw>=2);
+    if(mode==='參加過但從沒中獎')fans=fans.filter(f=>f.nw===0&&f.np>0);
+    fans.sort((a,b)=>mode==='參加過但從沒中獎'?b.np-a.np:(b.nw-a.nw||b.np-a.np));
+    rows=[['粉絲','真實姓名','參加場數','中獎次數','購物金累計','參加過的活動']];
+    h=fans.length?`<div class="sm" style="margin-bottom:8px">共 ${fans.length} 位粉絲</div>`+fans.map(({L,nw,np,evs})=>{
+      const f=L.find(r=>r.realName)||L.find(r=>r.ig)||L[0],sc=L.filter(r=>r._t==='c').reduce((a,c)=>a+(+c.amount||0),0);
+      const evNames=[...evs].map(evName).filter(Boolean);
+      rows.push([fanLabel(f),f.realName,np,nw,sc,evNames.join('、')]);
+      const shown=L.filter(r=>r._t!=='p');
       return `<div class="fan"><h3>${esc(fanLabel(f))} ${f.realName?`<span class="sm">· ${esc(f.realName)}</span>`:''}</h3>
-      <div class="sm">中獎 <b class="num">${nw}</b> 次 · 購物金累計 <b class="num">${money(sc)}</b>${nw>1?' · <span class="tag w">重複中獎</span>':''}</div>
-      <ul>${L.map(r=>`<li><span class="d">${fmtD(r.date)}</span><span>${r._t==='w'?`🎁 ${esc(r.prize)} ${shipTag(r.ship)}`:`購物金 <b class="num">${money(r.amount)}</b> ${cTag(r.status)}`}</span>${r.eventId?`<span class="sm">${esc(evName(r.eventId))}</span>`:''}</li>`).join('')}</ul></div>`}).join(''):'<div class="msg">輸入 IG 帳號、社群名稱或姓名，查看這位粉絲歷次中獎與購物金。</div>';
+      <div class="sm">參加 <b class="num">${np}</b> 場 · 中獎 <b class="num">${nw}</b> 次 · 購物金累計 <b class="num">${money(sc)}</b>${nw>1?' · <span class="tag w">常中獎</span>':''}${nw===0&&np>0?' · <span class="tag d">還沒中過獎</span>':''}</div>
+      ${evNames.length?`<div class="sm" style="margin-top:6px">參加過：${esc(evNames.join('、'))}</div>`:''}
+      ${shown.length?`<ul>${shown.map(r=>`<li><span class="d">${fmtD(r.date)}</span><span>${r._t==='w'?`🎁 ${esc(r.prize)} ${shipTag(r.ship)}`:`購物金 <b class="num">${money(r.amount)}</b> ${cTag(r.status)}`}</span>${r.eventId?`<span class="sm">${esc(evName(r.eventId))}</span>`:''}</li>`).join('')}</ul>`:''}</div>`}).join(''):'<div class="msg">沒有符合的粉絲。輸入 IG 帳號、社群名稱或姓名，或用右邊的篩選看「常中獎」「參加過但從沒中獎」。</div>';
   }
   lastRows=rows;v.innerHTML=h;
   resolveNames();
@@ -450,8 +460,8 @@ $('#dbatches').addEventListener('click',async e=>{const b=e.target.closest('[dat
 function setTab(t){
   tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
   const dr=t==='draw';$('#drawv').hidden=!dr;$('.bar').hidden=dr;$('#view').hidden=dr;$('#filt').hidden=dr;
-  const st=$('#st'),o=t==='winners'?SHIP:t==='credits'?CST:null;
-  st.hidden=!o;st.innerHTML='<option value="">全部狀態</option>'+(o||[]).map(x=>`<option>${x}</option>`).join('');
+  const st=$('#st'),o=t==='winners'?SHIP:t==='credits'?CST:t==='fans'?['常中獎（2 次以上）','參加過但從沒中獎']:null;
+  st.hidden=!o;st.innerHTML=`<option value="">${t==='fans'?'全部粉絲':'全部狀態'}</option>`+(o||[]).map(x=>`<option>${x}</option>`).join('');
   render();
 }
 
