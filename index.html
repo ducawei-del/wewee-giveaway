@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>抽獎與購物金紀錄</title>
+<script>
+/* ===== 只要改這兩行：貼上 Supabase 的 Project URL 和 anon public key ===== */
+const SUPABASE_URL = "https://qbsjsndjydutzbubpskb.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFic2pzbmRqeWR1dHpidWJwc2tiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2OTMzNTgsImV4cCI6MjExMjI2OTM1OH0.Q7caYKk2YYvun9ahnG0Bm1dp5B0yUvbCeEO7xC3YMqk";
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 友善、俐落的品牌內部後台，給同仁天天用
+   IDEA: 一本「中獎名冊＋購物金存摺」
+   PICTURE: 工具本身 — 黃色標頭的關鍵數字，下方分頁表格
+   COLOUR+TYPE: 奶油黃 #ffd84d 主色、墨藍 #1f2a37、珊瑚 #ff6b5e 提醒；Noto Sans TC + Outfit 數字
+   LAYOUT: 標頭數字帶 → 分頁 → 篩選列 → 表格；手機堆疊 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14181f);--ink:light-dark(#1f2a37,#eef1f5);--mute:light-dark(#5d6877,#a3adbb);--line:light-dark(#e7e3d6,#2c333e);--soft:light-dark(#fff8dc,#232a35);--y:#ffd84d;--yi:#2a2100;--acc:light-dark(#e5483b,#ff8278);--ok:light-dark(#1d7a4d,#5fd39a);--card:light-dark(#fff,#1b2029)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.num{font-family:Outfit,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:500}
+:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:6.5em!important;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{background:var(--y);color:var(--yi)}
+.top h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.1;text-wrap:balance}
+.top p{margin:6px 0 0;font-size:15px;opacity:.8}
+.hd{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.who{font-size:14px;background:#fff6;border-radius:999px;padding:6px 14px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}
+.st{background:#fffc;border-radius:14px;padding:14px 16px}
+.st b{display:block;font-size:clamp(26px,3.4vw,38px);line-height:1.1}
+.st span{font-size:13px}
+.st.hot b{color:#c0392b}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="top band"><div class="wrap">
+  <div class="hd">
+    <div><h1>社群抽獎 · 購物金紀錄</h1><p>同仁登記中獎與購物金，所有紀錄集中在這裡</p></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="who" id="who">連線中…</div><button class="who" id="logout" hidden style="border:0;min-height:36px">登出</button></div>
+  </div>
+  <div class="stats">
+    <div class="st"><b class="num" id="s1">–</b><span>本月中獎人次</span></div>
+    <div class="st hot"><b class="num" id="s2">–</b><span>獎品待寄出</span></div>
+    <div class="st"><b class="num" id="s3">–</b><span>本月購物金發放</span></div>
+    <div class="st"><b class="num" id="s4">–</b><span>重複中獎粉絲</span></div>
+  </div>
+</div></header>
+
+<style>
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 max(4vw,16px);position:sticky;top:0;background:var(--bg);z-index:5}
+.tabs button{background:none;border-radius:0;border-bottom:3px solid transparent;padding:0 14px;color:var(--mute)}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--y);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.bar input,.bar select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card)}
+.bar .q{flex:1 1 220px}
+.pri{background:var(--y);color:var(--yi)}
+.sec{background:var(--soft);color:var(--ink)}
+.msg{padding:28px;text-align:center;color:var(--mute);background:var(--soft);border-radius:14px}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;color:var(--mute);font-weight:500;text-align:start;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:end}
+.nw{white-space:nowrap}
+.sm{font-size:13px;color:var(--mute)}
+.tag{display:inline-block;font-size:13px;padding:2px 10px;border-radius:999px;background:var(--soft);white-space:nowrap}
+.tag.w{background:light-dark(#ffe1dd,#4a2522);color:var(--acc)}
+.tag.d{background:light-dark(#dcf3e6,#173a2a);color:var(--ok)}
+.lk{background:none;color:var(--ink);text-decoration:underline;padding:0 6px;min-height:36px;font-size:14px}
+.fan{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.fan h3{margin:0;font-size:18px}
+.fan ul{margin:10px 0 0;padding:0;list-style:none}
+.fan li{padding:6px 0;border-top:1px dashed var(--line);display:flex;gap:10px;flex-wrap:wrap}
+.fan li .d{width:9.5em;flex:none;color:var(--mute)}
+</style>
+<nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-t="fans" aria-selected="true">粉絲查詢</button>
+  <button role="tab" data-t="draw">🎲 抽獎</button>
+  <button role="tab" data-t="events">抽獎活動</button>
+  <button role="tab" data-t="winners">中獎名單</button>
+  <button role="tab" data-t="credits">購物金</button>
+</nav>
+<style>
+.dg{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+@media(max-width:800px){.dg{grid-template-columns:minmax(0,1fr)}}
+.dbox{background:var(--soft);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.dbox label,.side label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.dbox input,.dbox select,.side textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card);color:var(--ink)}
+.dbox .ck{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}.ck input{width:20px;height:20px;min-height:0}
+.big{min-height:60px;font-size:20px;font-weight:700;border-radius:14px}
+.res{background:var(--card);border-radius:16px;padding:22px;text-align:center;border:2px solid var(--y)}
+.res .nm{font-size:clamp(28px,5vw,44px);font-weight:700;line-height:1.15;word-break:break-all}
+.res.warn{border-color:var(--acc)}
+.res .act{justify-content:center}
+.side h3{font-size:17px;margin:4px 0 8px}
+.side textarea{width:100%;min-height:150px;resize:vertical;font-size:16px}
+.li{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed var(--line);font-size:14px}
+</style>
+<main class="band"><div class="wrap">
+  <section id="drawv" hidden>
+    <div class="dg">
+      <div class="dbox">
+        <label>抽哪一場活動<select id="dev"></select></label>
+        <label>這次的獎項<input id="dprize" placeholder="例如：WeWee 寶寶洗沐組"></label>
+        <label class="ck"><input type="checkbox" id="dx"> 自動排除近 90 天內中過獎的粉絲</label>
+        <label class="ck"><input type="checkbox" id="drec"> 錄影模式（開獎畫面不顯示「常中獎」提示，只把重新抽按鈕變色）</label>
+        <div id="dpool" class="sm"></div>
+        <button class="pri big" id="dgo">開始抽獎</button>
+        <button class="sec" id="ddemo">🎬 試抽看看（示範名單，不會存檔）</button>
+        <div id="dres"></div>
+      </div>
+      <div class="side">
+        <h3>參加名單</h3>
+        <label>貼上留言／參加者，一行一位（IG 帳號在前，後面可接社群名稱）
+          <textarea id="dpaste" placeholder="@wewee_mom 小美&#10;@baby.lin&#10;阿芳（LINE 社群）"></textarea></label>
+        <div style="margin:8px 0 4px"><button class="sec" id="dadd">加入這場的名單</button> <span class="sm" id="dmsg"></span></div>
+        <div id="dbatches"></div>
+        <h3 style="margin-top:22px">參加獎購物金</h3>
+        <div class="dbox" style="padding:14px;gap:10px">
+          <div class="grid" style="gap:10px">
+            <label>每人金額<input id="pamt" type="number" inputmode="numeric" min="0" placeholder="例如 50"></label>
+            <label>使用期限<input id="pexp" type="date"></label>
+          </div>
+          <label class="ck"><input type="checkbox" id="pwin"> 中獎者也一起發</label>
+          <div id="pinfo" class="sm"></div>
+          <button class="pri" id="pgo">發參加獎給這場參加者</button>
+        </div>
+        <h3 style="margin-top:22px">這場的抽獎過程</h3>
+        <div id="dlog"></div>
+      </div>
+    </div>
+  </section>
+  <div class="bar">
+    <input class="q" id="q" type="search" placeholder="搜尋 IG 帳號、社群名稱、真實姓名、電話、獎項…">
+    <input id="mon" type="month" aria-label="月份">
+    <select id="st" aria-label="狀態" hidden></select>
+    <button class="sec" id="copy">複製表格</button>
+    <button class="pri" id="add">＋ 新增</button>
+  </div>
+  <div id="filt" class="sm" style="margin:-6px 0 12px"></div>
+  <div id="view"><div class="msg">資料載入中…</div></div>
+  <p class="sm" style="margin-top:28px">收件資訊屬個人資料，只有管理者建立的員工帳號能登入查看與登記。每筆紀錄會記下登記人。</p>
+</div></main>
+
+<style>
+.ov{position:fixed;inset:0;background:#0007;display:none;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:20;overflow:auto}
+.ov.on{display:flex}
+.dlg{background:var(--card);color:var(--ink);border-radius:18px;width:min(640px,100%);padding:22px}
+.dlg h2{margin:0 0 14px;font-size:22px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.grid .wide{grid-column:1/-1}
+.grid input,.grid select,.grid textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);color:var(--ink)}
+.grid textarea{min-height:76px;resize:vertical}
+.req::after{content:" *";color:var(--acc)}
+.act{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.del{background:none;color:var(--acc);margin-inline-end:auto}
+.err{color:var(--acc);font-size:14px;margin-top:10px}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<style>
+.stage{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 35%,#3a2f6b 0%,#161233 55%,#0b0920 100%);color:#fff;overflow:hidden;padding:20px}
+.stage.on{display:flex}
+.stage::before{content:"";position:absolute;inset:-20%;background:conic-gradient(from 0deg,#ffd84d22 0 8deg,transparent 8deg 30deg);animation:spin 9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sg{position:relative;text-align:center;width:min(760px,100%)}
+.kick{font:700 clamp(40px,9vw,96px)/1 Outfit,"Noto Sans TC",sans-serif;color:var(--y);text-shadow:0 0 30px #ffd84d99;animation:pop .6s ease-out}
+@keyframes pop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1)}}
+.slot{margin:28px auto 10px;min-height:1.3em;font-size:clamp(30px,6.5vw,64px);font-weight:700;line-height:1.2;background:#ffffff14;border:2px solid #ffd84d88;border-radius:20px;padding:18px 16px;word-break:break-all}
+.slot.done{background:var(--y);color:#2a2100;border-color:#fff;animation:pop .5s ease-out;box-shadow:0 0 60px #ffd84daa}
+.sub{min-height:3em;font-size:17px;opacity:.95}
+.sub .tag{font-size:15px}
+.stage .act{justify-content:center;margin-top:16px}
+.stage .sec{background:#ffffff22;color:#fff}
+#conf{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.shh{position:absolute;top:14px;right:14px;background:#ffffff22;color:#fff}
+</style>
+<div class="stage" id="stage" role="dialog" aria-label="開獎">
+  <canvas id="conf"></canvas>
+  <button class="shh" id="smute">🔊 配樂開</button>
+  <div class="sg">
+    <div class="sm" id="shead" style="color:#fff;opacity:.85;font-size:16px;margin-bottom:14px"></div>
+    <div class="kick" id="kick">開獎！</div>
+    <div class="slot" id="slot">　</div>
+    <div class="sub" id="ssub"></div>
+    <div class="act" id="sact"></div>
+  </div>
+</div>
+
+<div class="ov" id="login"><form class="dlg" id="lfrm" novalidate style="max-width:420px">
+  <h2 id="lt">員工登入</h2>
+  <div class="grid" style="grid-template-columns:minmax(0,1fr)">
+    <label id="lemw">Email<input id="lem" type="email" autocomplete="username"></label>
+    <label id="lpww">密碼<input id="lpw" type="password" autocomplete="current-password"></label>
+    <label id="lnmw" hidden>你的名字（會顯示為登記人）<input id="lnm" type="text"></label>
+  </div>
+  <div class="err" id="lerr"></div>
+  <div class="act"><button type="submit" class="pri" id="lok">登入</button></div>
+</form></div>
+
+<div class="ov" id="ov"><form class="dlg" id="frm" novalidate>
+  <h2 id="ft">新增</h2>
+  <div class="grid" id="fg"></div>
+  <div class="err" id="fe"></div>
+  <div class="act">
+    <button type="button" class="del" id="fdel" hidden>刪除這筆</button>
+    <button type="button" class="sec" id="fcan">取消</button>
+    <button type="submit" class="pri" id="fok">儲存</button>
+  </div>
+</form></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const thisMon=()=>today().slice(0,7);
+const fmtD=s=>{if(!s)return '';const[y,m,d]=s.split('-');return y+'年'+(+m)+'月'+(+d)+'日'};
+const money=n=>'$'+(Number(n)||0).toLocaleString('zh-TW');
+const PLAT=['IG','LINE 社群','FB','Threads','其他'];
+const SHIP=['待寄出','已寄出','已領取','不需寄送'];
+const CST=['已發放','待發放','已使用','已過期'];
+const REASON=['抽獎中獎','參加獎','活動贈送','客服補償','KOC／合作','其他'];
+const F={
+ events:[{k:'name',l:'活動名稱',req:1,w:1},{k:'start',l:'活動開始',t:'date'},{k:'end',l:'活動截止',t:'date'},{k:'date',l:'抽獎日期',t:'date',req:1},{k:'platform',l:'平台',t:'sel',o:PLAT},{k:'entrants',l:'參加人數',t:'number'},{k:'prize',l:'主獎項'},{k:'partCredit',l:'參加獎購物金（每人）',t:'number'},{k:'link',l:'貼文連結',w:1},{k:'note',l:'活動說明／抽獎規則',t:'area',w:1}],
+ winners:[{k:'eventId',l:'所屬抽獎活動',t:'ev',w:1},{k:'date',l:'中獎日期',t:'date',req:1},{k:'prize',l:'獎項',req:1},{k:'ig',l:'IG 帳號'},{k:'community',l:'社群名稱（LINE 暱稱等）'},{k:'realName',l:'真實姓名'},{k:'phone',l:'聯絡電話'},{k:'address',l:'收件地址／超商門市',w:1},{k:'ship',l:'寄送狀態',t:'sel',o:SHIP},{k:'track',l:'物流單號'},{k:'note',l:'備註',t:'area',w:1}],
+ credits:[{k:'date',l:'發放日期',t:'date',req:1},{k:'amount',l:'購物金金額',t:'number',req:1},{k:'ig',l:'IG 帳號'},{k:'community',l:'社群名稱'},{k:'realName',l:'真實姓名'},{k:'member',l:'官網會員帳號／電話／Email'},{k:'reason',l:'發放原因',t:'sel',o:REASON},{k:'eventId',l:'相關抽獎活動',t:'ev'},{k:'expire',l:'使用期限',t:'date'},{k:'status',l:'狀態',t:'sel',o:CST},{k:'note',l:'備註',t:'area',w:1}]
+};
+const NAME={events:'抽獎活動',winners:'中獎紀錄',credits:'購物金'};
+const S={events:[],winners:[],credits:[],batches:[],draws:[]};
+let db=null,user=null,me=null,tab='fans',evFilter='',names={},edit=null,loaded=0,lastRows=[];
+
+const evName=id=>(S.events.find(e=>e.id===id)||{}).name||'';
+const fanKey=r=>(r.ig||'').trim().toLowerCase().replace(/^@/,'')||('c:'+(r.community||'').trim())||'';
+const fanLabel=r=>[r.ig?'@'+String(r.ig).replace(/^@/,''):'',r.community].filter(Boolean).join(' / ')||'（未填帳號）';
+const hay=r=>Object.values(r).join(' ').toLowerCase()+' '+evName(r.eventId).toLowerCase();
+const byDate=(a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt||0)-(a.createdAt||0);
+
+function stats(){
+  const m=thisMon();
+  $('#s1').textContent=S.winners.filter(w=>(w.date||'').startsWith(m)).length;
+  $('#s2').textContent=S.winners.filter(w=>(w.ship||'待寄出')==='待寄出').length;
+  $('#s3').textContent=money(S.credits.filter(c=>(c.date||'').startsWith(m)).reduce((a,c)=>a+(+c.amount||0),0));
+  const cnt={};S.winners.forEach(w=>{const k=fanKey(w);if(k&&k!=='c:')cnt[k]=(cnt[k]||0)+1});
+  $('#s4').textContent=Object.values(cnt).filter(n=>n>1).length;
+}
+function filtered(list){
+  const q=$('#q').value.trim().toLowerCase(),mon=$('#mon').value,st=$('#st').value;
+  return list.filter(r=>(!q||hay(r).includes(q))&&(!mon||(r.date||'').startsWith(mon))&&(!st||(r.ship||r.status||'')===st)&&(!evFilter||r.eventId===evFilter||r.id===evFilter)).sort(byDate);
+}
+const who=id=>id?esc(names[id]||'同仁'):'';
+const shipTag=s=>{s=s||'待寄出';return `<span class="tag ${s==='待寄出'?'w':s==='已寄出'||s==='已領取'?'d':''}">${esc(s)}</span>`};
+const cTag=s=>{s=s||'已發放';return `<span class="tag ${s==='待發放'?'w':s==='已使用'?'d':''}">${esc(s)}</span>`};
+const editBtn=(c,id)=>`<button class="lk" data-e="${c}" data-id="${esc(id)}">編輯</button>`;
+
+function render(){
+  stats();
+  if(tab==='draw'){if(loaded)drawRender();resolveNames();return}
+  const v=$('#view');
+  $('#add').hidden=tab==='fans';$('#add').textContent='＋ 新增'+(NAME[tab]||'');
+  $('#filt').innerHTML=evFilter?`只顯示活動「${esc(evName(evFilter))}」 <button class="lk" id="clr">顯示全部</button>`:'';
+  if(!db){return}
+  if(!loaded){v.innerHTML='<div class="msg">資料載入中…</div>';return}
+  let h='',rows=[];
+  if(tab==='events'){
+    const L=filtered(S.events);
+    rows=[['抽獎日期','活動名稱','活動開始','活動截止','平台','參加人數','主獎項','中獎人數','購物金合計','參加獎人數','連結','備註']];
+    h=L.length?`<table class="stack"><thead><tr><th>抽獎日期</th><th>活動名稱</th><th>活動期間</th><th>平台</th><th class="r">參加</th><th class="r">中獎</th><th class="r">購物金</th><th class="r">參加獎</th><th>登記人</th><th></th></tr></thead><tbody>${L.map(e=>{
+      const wn=S.winners.filter(w=>w.eventId===e.id).length,cr=S.credits.filter(c=>c.eventId===e.id).reduce((a,c)=>a+(+c.amount||0),0),pa=S.credits.filter(c=>c.eventId===e.id&&c.reason==='參加獎').length;
+      rows.push([e.date,e.name,e.start,e.end,e.platform,e.entrants,e.prize,wn,cr,pa,e.link,e.note]);
+      const link=/^https:\/\//.test(e.link||'')?` <a class="sm" href="${esc(e.link)}" target="_blank" rel="noopener">貼文↗</a>`:'';
+      return `<tr><td class="nw">${fmtD(e.date)}</td><td><b>${esc(e.name)}</b>${link}${e.prize?`<div class="sm">主獎：${esc(e.prize)}</div>`:''}${e.note?`<div class="sm">${esc(e.note)}</div>`:''}</td><td class="sm nw">${e.start||e.end?esc(fmtD(e.start))+' ～ '+esc(fmtD(e.end)):''}</td><td>${esc(e.platform)}</td><td class="r num">${esc(e.entrants)}</td><td class="r num">${wn}</td><td class="r num nw">${cr?money(cr):''}</td><td class="r num">${pa?pa+' 人':''}</td><td class="sm">${who(e.by)}</td><td class="nw"><button class="lk" data-dr="${esc(e.id)}">去抽獎</button><button class="lk" data-v="${esc(e.id)}">看中獎名單</button>${editBtn('events',e.id)}</td></tr>`}).join('')}</tbody></table>`:'<div class="msg">還沒有抽獎活動。按「＋ 新增抽獎活動」建立第一場，之後登記中獎時就能選它。</div>';
+  }else if(tab==='winners'){
+    const L=filtered(S.winners);
+    rows=[['中獎日期','抽獎活動','IG 帳號','社群名稱','真實姓名','電話','收件地址','獎項','寄送狀態','物流單號','備註']];
+    h=L.length?`<div class="sm" style="margin-bottom:8px">共 ${L.length} 筆</div><table class="stack"><thead><tr><th>中獎日期</th><th>活動</th><th>粉絲</th><th>真實姓名</th><th>收件資訊</th><th>獎項</th><th>寄送</th><th>登記人</th><th></th></tr></thead><tbody>${L.map(w=>{
+      rows.push([w.date,evName(w.eventId),w.ig,w.community,w.realName,w.phone,w.address,w.prize,w.ship||'待寄出',w.track,w.note]);
+      return `<tr><td class="nw">${fmtD(w.date)}</td><td>${esc(evName(w.eventId))}</td><td><b>${esc(fanLabel(w))}</b></td><td>${esc(w.realName)}</td><td>${esc(w.phone)}${w.address?`<div class="sm">${esc(w.address)}</div>`:''}</td><td>${esc(w.prize)}</td><td>${shipTag(w.ship)}${w.track?`<div class="sm">${esc(w.track)}</div>`:''}</td><td class="sm">${who(w.by)}</td><td>${editBtn('winners',w.id)}</td></tr>`}).join('')}</tbody></table>`:'<div class="msg">目前沒有符合的中獎紀錄。</div>';
+  }else if(tab==='credits'){
+    const L=filtered(S.credits),tot=L.reduce((a,c)=>a+(+c.amount||0),0);
+    rows=[['發放日期','IG 帳號','社群名稱','真實姓名','會員帳號／電話','金額','原因','相關活動','使用期限','狀態','備註']];
+    h=L.length?`<div class="sm" style="margin-bottom:8px">共 ${L.length} 筆，合計 <b class="num">${money(tot)}</b></div><table class="stack"><thead><tr><th>發放日期</th><th>粉絲</th><th>真實姓名</th><th>會員帳號</th><th class="r">金額</th><th>原因</th><th>期限</th><th>狀態</th><th>登記人</th><th></th></tr></thead><tbody>${L.map(c=>{
+      rows.push([c.date,c.ig,c.community,c.realName,c.member,c.amount,c.reason,evName(c.eventId),c.expire,c.status||'已發放',c.note]);
+      const late=c.expire&&c.expire<today()&&(c.status||'已發放')==='已發放';
+      return `<tr><td class="nw">${fmtD(c.date)}</td><td><b>${esc(fanLabel(c))}</b></td><td>${esc(c.realName)}</td><td>${esc(c.member)}</td><td class="r num nw">${money(c.amount)}</td><td>${esc(c.reason)}${c.eventId?`<div class="sm">${esc(evName(c.eventId))}</div>`:''}</td><td class="nw ${late?'':'sm'}" ${late?'style="color:var(--acc)"':''}>${fmtD(c.expire)}${late?'（已過期）':''}</td><td>${cTag(c.status)}</td><td class="sm">${who(c.by)}</td><td>${editBtn('credits',c.id)}</td></tr>`}).join('')}</tbody></table>`:'<div class="msg">目前沒有符合的購物金紀錄。</div>';
+  }else{
+    const g={};
+    [...filtered(S.winners).map(r=>({...r,_t:'w'})),...filtered(S.credits).map(r=>({...r,_t:'c'}))].forEach(r=>{const k=fanKey(r)||'?';(g[k]=g[k]||[]).push(r)});
+    const fans=Object.values(g).map(L=>{L.sort(byDate);return L}).sort((a,b)=>b.length-a.length||(b[0].date||'').localeCompare(a[0].date||''));
+    rows=[['粉絲','真實姓名','日期','類型','內容','活動']];
+    h=fans.length?fans.map(L=>{
+      const f=L.find(r=>r.realName)||L[0],nw=L.filter(r=>r._t==='w').length,sc=L.filter(r=>r._t==='c').reduce((a,c)=>a+(+c.amount||0),0);
+      L.forEach(r=>rows.push([fanLabel(f),f.realName,r.date,r._t==='w'?'中獎':'購物金',r._t==='w'?r.prize:r.amount,evName(r.eventId)]));
+      return `<div class="fan"><h3>${esc(fanLabel(f))} ${f.realName?`<span class="sm">· ${esc(f.realName)}</span>`:''}</h3>
+      <div class="sm">中獎 <b class="num">${nw}</b> 次 · 購物金累計 <b class="num">${money(sc)}</b>${nw>1?' · <span class="tag w">重複中獎</span>':''}</div>
+      <ul>${L.map(r=>`<li><span class="d">${fmtD(r.date)}</span><span>${r._t==='w'?`🎁 ${esc(r.prize)} ${shipTag(r.ship)}`:`購物金 <b class="num">${money(r.amount)}</b> ${cTag(r.status)}`}</span>${r.eventId?`<span class="sm">${esc(evName(r.eventId))}</span>`:''}</li>`).join('')}</ul></div>`}).join(''):'<div class="msg">輸入 IG 帳號、社群名稱或姓名，查看這位粉絲歷次中獎與購物金。</div>';
+  }
+  lastRows=rows;v.innerHTML=h;
+  resolveNames();
+}
+async function resolveNames(){
+  if(!user)return;
+  const ids=[...new Set([...S.events,...S.winners,...S.credits,...S.batches,...S.draws].map(r=>r.by).filter(id=>id&&!(id in names)))];
+  if(!ids.length)return;
+  try{const ps=await user.profiles(ids);let ch=0;ids.forEach(id=>{names[id]=(ps[id]&&ps[id].name)||'同仁';ch=1});if(ch)render()}catch(e){}
+}
+
+/* ---------- 抽獎 ---------- */
+let drawEv='',skip=new Set(),pick=null,sound=true,ac=null,rolling=false,demo=false;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const parseLine=l=>{l=l.trim().replace(/^\d+[.)、]\s*/,'');if(!l)return null;
+  const m=l.match(/^@?([A-Za-z0-9._]{2,30})(?:[\s,，\t:：]+(.*))?$/);
+  return m?{ig:m[1],community:(m[2]||'').trim()}:{ig:'',community:l}};
+const DEMO=['@wewee_mom','@baby.lin','@chen_family','小美媽咪','@happy_mia','阿芳','@little.bean','@yuyu_mama','@jessica.baby','@momo.diary'].map(parseLine);
+const winsOf=k=>S.winners.filter(w=>fanKey(w)===k).sort(byDate);
+const daysAgo=d=>(new Date(today())-new Date(d))/864e5;
+function pool(){
+  const seen=new Set(),out=[];
+  S.batches.filter(b=>b.eventId===drawEv).sort((a,b)=>a.createdAt-b.createdAt).forEach(b=>(b.list||[]).forEach(p=>{const k=fanKey(p);if(k&&k!=='c:'&&!seen.has(k)){seen.add(k);out.push(p)}}));
+  const won=new Set(S.winners.filter(w=>w.eventId===drawEv).map(fanKey));
+  const ex=$('#dx').checked;
+  const ok=out.filter(p=>{const k=fanKey(p);if(won.has(k)||skip.has(k))return false;if(ex&&winsOf(k).some(w=>w.date&&daysAgo(w.date)<=90))return false;return true});
+  return {all:out.length,ok};
+}
+function freqInfo(p){const L=winsOf(fanKey(p));if(!L.length)return null;const recent=L[0].date&&daysAgo(L[0].date)<=90;return (L.length>=2||recent)?{n:L.length,last:L[0].date,prize:L[0].prize}:null}
+function drawRender(){
+  const sel=$('#dev'),evs=[...S.events].sort(byDate);
+  if(!drawEv&&evs[0])drawEv=evs[0].id;
+  sel.innerHTML=evs.length?evs.map(e=>`<option value="${esc(e.id)}"${e.id===drawEv?' selected':''}>${esc(fmtD(e.date)+' '+e.name)}</option>`).join(''):'<option value="">（請先到「抽獎活動」建立活動）</option>';
+  const ev=S.events.find(e=>e.id===drawEv);
+  if(ev&&!$('#dprize').value&&ev.prize)$('#dprize').value=ev.prize;
+  const p=pool();
+  $('#dpool').innerHTML=ev?`名單共 <b class="num">${p.all}</b> 人，可抽 <b class="num">${p.ok.length}</b> 人${skip.size?`（本次已重抽 ${skip.size} 人）`:''}`:'先建立一場抽獎活動，再貼上參加名單。';
+  $('#dgo').disabled=!p.ok.length;
+  $('#dbatches').innerHTML=S.batches.filter(b=>b.eventId===drawEv).sort((a,b)=>a.createdAt-b.createdAt).map(b=>`<div class="li"><span>${who(b.by)} 加入 <b class="num">${(b.list||[]).length}</b> 人</span><span class="sm">${new Date(b.createdAt).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><button class="lk" data-bd="${esc(b.id)}">刪除</button></div>`).join('')||'<div class="sm">這場還沒有名單。</div>';
+  {const pp=partPending();const given=S.credits.filter(c=>c.eventId===drawEv&&c.reason==='參加獎');
+   $('#pinfo').innerHTML=`已發 <b class="num">${given.length}</b> 人（合計 ${money(given.reduce((a,c)=>a+(+c.amount||0),0))}），尚未發 <b class="num">${pp.length}</b> 人`;
+   if(ev&&!$('#pamt').value&&ev.partCredit)$('#pamt').value=ev.partCredit;
+   $('#pgo').disabled=!pp.length||sending}
+  $('#dlog').innerHTML=S.draws.filter(d=>d.eventId===drawEv).sort((a,b)=>b.at-a.at).map(d=>`<div class="li"><span class="sm">${new Date(d.at).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><b>${esc(fanLabel(d))}</b><span class="tag ${d.status==='中獎'?'d':'w'}">${esc(d.status)}${d.reason?'・'+esc(d.reason):''}</span><span class="sm">${esc(d.prize||'')} ${who(d.by)}</span></div>`).join('')||'<div class="sm">還沒抽過。</div>';
+}
+let sending=false;
+function partPending(){
+  const seen=new Set(),all=[];
+  S.batches.filter(b=>b.eventId===drawEv).forEach(b=>(b.list||[]).forEach(p=>{const k=fanKey(p);if(k&&k!=='c:'&&!seen.has(k)){seen.add(k);all.push(p)}}));
+  const got=new Set(S.credits.filter(c=>c.eventId===drawEv&&c.reason==='參加獎').map(fanKey));
+  const won=new Set(S.winners.filter(w=>w.eventId===drawEv).map(fanKey)),inc=$('#pwin').checked;
+  return all.filter(p=>!got.has(fanKey(p))&&(inc||!won.has(fanKey(p))));
+}
+async function sendPart(){
+  const amt=Number($('#pamt').value),L=partPending();
+  if(!(amt>0)){$('#pinfo').textContent='請填每人金額';return}
+  const b=$('#pgo');
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`確定發給 ${L.length} 人，每人 ${money(amt)}？再按一次`;return}
+  b.dataset.sure='';sending=true;b.disabled=true;let n=0,fail=0;
+  for(const p of L){
+    const id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    try{await db.collection('credits').doc(id).set({id,date:today(),amount:amt,ig:p.ig||'',community:p.community||'',realName:'',member:'',reason:'參加獎',eventId:drawEv,expire:$('#pexp').value,status:'待發放',note:'',by:me,createdAt:Date.now(),updatedAt:Date.now(),updatedBy:me})}catch(e){fail++}
+    n++;b.textContent=`登記中… ${n}/${L.length}`;
+  }
+  sending=false;b.textContent='發參加獎給這場參加者';drawRender();
+  $('#pinfo').textContent=fail?`完成，但有 ${fail} 筆失敗，可再按一次補發`:`已登記 ${L.length} 筆參加獎購物金（狀態：待發放，到官網後台發完再改成已發放）`;
+}
+async function logDraw(p,status,reason){
+  const id='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  try{await db.collection('draws').doc(id).set({id,eventId:drawEv,ig:p.ig||'',community:p.community||'',status,reason:reason||'',prize:$('#dprize').value.trim(),at:Date.now(),by:me})}catch(e){}
+}
+async function addBatch(){
+  const list=$('#dpaste').value.split(/\n/).map(parseLine).filter(Boolean);
+  if(!drawEv){$('#dmsg').textContent='請先選活動';return}
+  if(!list.length){$('#dmsg').textContent='名單是空的';return}
+  const id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  try{await db.collection('batches').doc(id).set({id,eventId:drawEv,list,by:me,createdAt:Date.now()});$('#dpaste').value='';$("#dmsg").textContent=`已加入 ${list.length} 行（同一帳號會自動合併）`}
+  catch(e){$('#dmsg').textContent='加入失敗：權限不足'}
+}
+/* 音效：鼓聲滾動＋燈燈燈 */
+function actx(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function hit(t,vol){const c=ac,len=.09,b=c.createBuffer(1,c.sampleRate*len,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)**2;
+  const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();s.buffer=b;f.type='bandpass';f.frequency.value=900;f.Q.value=.8;g.gain.value=vol;s.connect(f).connect(g).connect(c.destination);s.start(t)}
+function drumRoll(dur){if(!sound||!actx())return;const t0=ac.currentTime;let t=0,gap=.11;while(t<dur){hit(t0+t,.25+.55*t/dur);gap=Math.max(.035,gap*.96);t+=gap}}
+function brass(t,f,len,vol){const c=ac,g=c.createGain(),lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(700,t);lp.frequency.linearRampToValueAtTime(3200,t+.08);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.03);g.gain.setValueAtTime(vol,t+len-.08);g.gain.linearRampToValueAtTime(0,t+len);
+  [1,1.005,.5].forEach(m=>{const o=c.createOscillator();o.type='sawtooth';o.frequency.value=f*m;o.connect(lp);o.start(t);o.stop(t+len+.05)});lp.connect(g).connect(c.destination)}
+function fanfare(){if(!sound||!actx())return;const t=ac.currentTime+.02;
+  brass(t,392,.18,.16);brass(t+.2,392,.18,.16);brass(t+.4,392,.18,.16);brass(t+.62,523.25,1.1,.2);brass(t+.62,659.25,1.1,.12);brass(t+.62,783.99,1.1,.1);
+  [1046.5,1318.5,1568,2093].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=t+.7+i*.07;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.08,s);g.gain.exponentialRampToValueAtTime(.001,s+.5);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.55)})}
+/* 彩帶 */
+let confT=0;
+function confetti(){const cv=$('#conf'),x=cv.getContext('2d'),W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight,cols=['#ffd84d','#ff6b5e','#7ee0b5','#8fb8ff','#ffffff','#ffb3d9'];
+  const P=Array.from({length:RM?40:180},()=>({x:W/2+(Math.random()-.5)*W*.3,y:H*.45,vx:(Math.random()-.5)*14,vy:-Math.random()*14-4,r:Math.random()*6+4,c:cols[Math.random()*cols.length|0],a:Math.random()*6,va:(Math.random()-.5)*.4}));
+  const id=++confT,t0=performance.now();
+  (function f(now){if(id!==confT)return;x.clearRect(0,0,W,H);P.forEach(p=>{p.vy+=.3;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.a+=p.va;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()});
+    if(now-t0<4500)requestAnimationFrame(f);else x.clearRect(0,0,W,H)})(t0);
+}
+function stageHead(n){const ev=S.events.find(e=>e.id===drawEv)||{},pr=$('#dprize').value.trim(),d=new Date();
+  $('#shead').textContent=[ev.name,pr?'獎項：'+pr:'',`共 ${n} 位參加`,fmtD(today())+' '+pad(d.getHours())+':'+pad(d.getMinutes())].filter(Boolean).join('　·　')}
+function roll(){
+  const p=demo?{ok:DEMO,all:DEMO.length}:pool();if(!p.ok.length||rolling)return;
+  const arr=p.ok,buf=new Uint32Array(1);crypto.getRandomValues(buf);pick=arr[buf[0]%arr.length];
+  rolling=true;const st=$('#stage');st.classList.add('on');stageHead(p.all);if(demo)$('#shead').textContent='示範抽獎　·　不會存檔　·　共 '+p.all+' 位參加';
+  const k=$('#kick');k.style.animation='none';k.offsetWidth;k.style.animation='';
+  $('#slot').className='slot';$('#ssub').innerHTML='';$('#sact').innerHTML='';confT++;
+  const dur=RM?1.2:3.6;drumRoll(dur);
+  const t0=performance.now();let last=0;
+  (function step(now){const e=(now-t0)/1000,prog=e/dur,gap=40+Math.pow(prog,3)*420;
+    if(e<dur){if(now-last>gap){last=now;$('#slot').textContent=fanLabel(arr[Math.random()*arr.length|0])}requestAnimationFrame(step)}
+    else reveal()})(t0);
+}
+function reveal(){
+  rolling=false;const s=$('#slot');s.textContent=fanLabel(pick);s.className='slot done';
+  fanfare();confetti();
+  const fi=freqInfo(pick),rec=$('#drec').checked;
+  $('#ssub').innerHTML=fi&&!rec?`<span class="tag w">⚠ 常中獎：過去中過 ${fi.n} 次，最近 ${esc(fmtD(fi.last))}（${esc(fi.prize||'')}）</span>`:'🎉 恭喜中獎！';
+  $('#sact').innerHTML=`<button class="${fi?'':'sec'}" id="sre" style="${fi?'background:#ff6b5e;color:#fff':''}">重新抽</button><button class="pri" id="sok">確定中獎</button><button class="sec" id="sx">關閉</button>`;
+}
+function closeStage(){$('#stage').classList.remove('on');confT++;rolling=false}
+$('#stage').addEventListener('click',async e=>{
+  const id=e.target.id;
+  if(id==='smute'){sound=!sound;e.target.textContent=sound?'🔊 配樂開':'🔇 配樂關';return}
+  if(demo&&(id==='sre'||id==='sok')){if(id==='sre')roll();else{closeStage();demo=false}return}
+  if(id==='sre'&&pick){const fi=freqInfo(pick);skip.add(fanKey(pick));logDraw(pick,'重抽',fi?'常中獎':'');drawRender();if(pool().ok.length)roll();else{$('#ssub').textContent='名單已經沒有可抽的人了';$('#sact').innerHTML='<button class="sec" id="sx">關閉</button>'}}
+  if(id==='sok'&&pick){const p=pick;await logDraw(p,'中獎','');closeStage();openForm('winners',null,{eventId:drawEv,ig:p.ig,community:p.community,prize:$('#dprize').value.trim(),date:today()})}
+  if(id==='sx'){closeStage();demo=false}
+});
+$('#dev').addEventListener('change',e=>{drawEv=e.target.value;skip.clear();const ev=S.events.find(x=>x.id===drawEv);$('#dprize').value=ev&&ev.prize||'';drawRender()});
+$('#dx').addEventListener('change',drawRender);
+$('#dgo').addEventListener('click',()=>{demo=false;actx();roll()});
+$('#ddemo').addEventListener('click',()=>{demo=true;actx();roll()});
+$('#dadd').addEventListener('click',addBatch);
+$('#pgo').addEventListener('click',sendPart);
+$('#pwin').addEventListener('change',drawRender);
+$('#dbatches').addEventListener('click',async e=>{const b=e.target.closest('[data-bd]');if(!b)return;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='再按一次確定';return}try{await db.collection('batches').doc(b.dataset.bd).delete()}catch(er){$('#dmsg').textContent='刪除失敗'}});
+
+function setTab(t){
+  tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  const dr=t==='draw';$('#drawv').hidden=!dr;$('.bar').hidden=dr;$('#view').hidden=dr;$('#filt').hidden=dr;
+  const st=$('#st'),o=t==='winners'?SHIP:t==='credits'?CST:null;
+  st.hidden=!o;st.innerHTML='<option value="">全部狀態</option>'+(o||[]).map(x=>`<option>${x}</option>`).join('');
+  render();
+}
+
+function openForm(c,id,pre){
+  const r=id?S[c].find(x=>x.id===id):null;
+  edit={c,id:r?r.id:null};
+  $('#ft').textContent=(r?'編輯':'新增')+NAME[c];
+  $('#fdel').hidden=!r;$('#fdel').textContent='刪除這筆';$('#fdel').dataset.sure='';$('#fe').textContent='';
+  const evOpts=[...S.events].sort(byDate);
+  $('#fg').innerHTML=F[c].map(f=>{
+    let val=r?r[f.k]:pre&&pre[f.k]!=null?pre[f.k]:(f.t==='date'&&f.k==='date'?today():(f.k==='eventId'&&evFilter?evFilter:''));
+    const lab=`<span class="${f.req?'req':''}">${f.l}</span>`,cls=f.w?' class="wide"':'';
+    let inp;
+    if(f.t==='sel')inp=`<select name="${f.k}">${f.o.map(o=>`<option${o===val?' selected':''}>${o}</option>`).join('')}</select>`;
+    else if(f.t==='ev')inp=`<select name="${f.k}"><option value="">（不指定）</option>${evOpts.map(e=>`<option value="${esc(e.id)}"${e.id===val?' selected':''}>${esc(fmtD(e.date)+' '+e.name)}</option>`).join('')}</select>`;
+    else if(f.t==='area')inp=`<textarea name="${f.k}">${esc(val)}</textarea>`;
+    else inp=`<input name="${f.k}" type="${f.t||'text'}" value="${esc(val)}"${f.t==='number'?' inputmode="numeric" min="0"':''}>`;
+    return `<label${cls}>${lab}${inp}</label>`}).join('');
+  if(c==='winners'&&!r){const s=$('#fg [name=eventId]');s.addEventListener('change',()=>{const e=S.events.find(x=>x.id===s.value);if(e&&e.date)$('#fg [name=date]').value=e.date})}
+  $('#ov').classList.add('on');
+  setTimeout(()=>{const el=$('#fg input,#fg select');el&&el.focus()},30);
+}
+const closeForm=()=>{$('#ov').classList.remove('on');edit=null};
+
+async function save(ev){
+  ev.preventDefault();if(!edit||!db)return;
+  const {c}=edit,old=edit.id?S[c].find(x=>x.id===edit.id):null,data={};
+  for(const f of F[c]){let v=$('#fg [name='+f.k+']').value.trim();if(f.t==='number'&&v!=='')v=Number(v);data[f.k]=v;
+    if(f.req&&(v===''||v==null)){$('#fe').textContent='請填寫「'+f.l+'」';return}}
+  if(c!=='events'&&!data.ig&&!data.community&&!data.realName){$('#fe').textContent='IG 帳號、社群名稱、真實姓名至少填一項';return}
+  if(c==='winners'&&!data.ship)data.ship='待寄出';
+  const id=edit.id||(c[0]+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  const doc={...(old||{}),...data,id,by:old?old.by:me,createdAt:old?old.createdAt:Date.now(),updatedAt:Date.now(),updatedBy:me};
+  $('#fok').disabled=true;$('#fok').textContent='儲存中…';
+  try{await db.collection(c).doc(id).set(doc);closeForm()}
+  catch(e){$('#fe').textContent='儲存失敗：請確認網路連線，或重新登入後再試。'}
+  finally{$('#fok').disabled=false;$('#fok').textContent='儲存'}
+}
+async function del(){
+  const b=$('#fdel');
+  if(!b.dataset.sure){b.dataset.sure='1';b.textContent='再按一次確定刪除';return}
+  try{await db.collection(edit.c).doc(edit.id).delete();closeForm()}catch(e){$('#fe').textContent='刪除失敗：權限不足或連線問題。'}
+}
+
+async function copy(){
+  const t=lastRows.map(r=>r.map(x=>String(x??'').replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+  const b=$('#copy');
+  try{await navigator.clipboard.writeText(t);b.textContent='已複製，可貼到 Excel'}catch(e){b.textContent='無法複製'}
+  setTimeout(()=>b.textContent='複製表格',2200);
+}
+
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){evFilter='';setTab(b.dataset.t)}});
+$('#view').addEventListener('click',e=>{
+  const ed=e.target.closest('[data-e]');if(ed)return openForm(ed.dataset.e,ed.dataset.id);
+  const dd=e.target.closest('[data-dr]');if(dd){drawEv=dd.dataset.dr;skip.clear();$('#dprize').value='';$('#pamt').value='';return setTab('draw')}
+  const vv=e.target.closest('[data-v]');if(vv){evFilter=vv.dataset.v;$('#mon').value='';setTab('winners')}
+});
+$('#filt').addEventListener('click',e=>{if(e.target.id==='clr'){evFilter='';render()}});
+['#q','#mon','#st'].forEach(s=>$(s).addEventListener('input',render));
+$('#add').addEventListener('click',()=>openForm(tab));
+$('#copy').addEventListener('click',copy);
+$('#frm').addEventListener('submit',save);
+$('#fcan').addEventListener('click',closeForm);
+$('#fdel').addEventListener('click',del);
+$('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closeForm()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&edit)closeForm()});
+setTab('fans');
+
+/* ---------- Supabase 連線層 ---------- */
+const SB=(window.supabase&&!/貼上/.test(SUPABASE_URL))?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
+let session=null,myName='',cache={},subs={},ready=false;
+const snapOf=c=>({docs:[...(cache[c]||new Map()).entries()].map(([id,v])=>({id,data:()=>v}))});
+const emit=c=>(subs[c]||[]).forEach(f=>f.ok(snapOf(c)));
+const emitErr=e=>Object.values(subs).flat().forEach(f=>f.err&&f.err(e));
+async function loadAll(){
+  let from=0,all=[];
+  for(;;){const {data,error}=await SB.from('records').select('id,col,data,created_by').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}
+  cache={};all.forEach(r=>{(cache[r.col]=cache[r.col]||new Map()).set(r.id,{...r.data,id:r.id,by:r.data.by||r.created_by})});
+  ready=true;['events','winners','credits','batches','draws'].forEach(emit);
+}
+const sdb={collection:c=>({
+  onSnapshot:(ok,err)=>{(subs[c]=subs[c]||[]).push({ok,err});if(ready)ok(snapOf(c))},
+  doc:id=>({
+    set:async v=>{const {error}=await SB.from('records').upsert({id,col:c,data:v,updated_at:new Date().toISOString()});if(error)throw error;(cache[c]=cache[c]||new Map()).set(id,v);emit(c)},
+    delete:async()=>{const {error}=await SB.from('records').delete().eq('id',id);if(error)throw error;cache[c]&&cache[c].delete(id);emit(c)}
+  })})};
+const suser={
+  id:async()=>session.user.id,
+  me:async()=>({name:myName}),
+  profiles:async ids=>{const out={};const {data}=await SB.from('profiles').select('id,name').in('id',ids);(data||[]).forEach(p=>out[p.id]={name:p.name||''});return out}
+};
+function realtime(){
+  SB.channel('records').on('postgres_changes',{event:'*',schema:'public',table:'records'},p=>{
+    if(p.eventType==='DELETE'){const id=p.old&&p.old.id;for(const c in cache)if(cache[c].delete(id))emit(c);return}
+    const r=p.new;if(!r||!r.col)return;(cache[r.col]=cache[r.col]||new Map()).set(r.id,{...r.data,id:r.id,by:r.data.by||r.created_by});emit(r.col);
+  }).subscribe();
+  setInterval(()=>{if(!document.hidden)loadAll().catch(()=>{})},60000);
+}
+async function afterLogin(){
+  $('#login').classList.remove('on');
+  const {data:pf}=await SB.from('profiles').select('name').eq('id',session.user.id).maybeSingle();
+  myName=pf&&pf.name||'';
+  if(!myName){askName();return}
+  start();
+}
+function askName(){
+  $('#lt').textContent='第一次登入：請填你的名字';$('#lemw').hidden=true;$('#lpww').hidden=true;$('#lnmw').hidden=false;$('#lok').textContent='開始使用';
+  $('#login').classList.add('on');$('#lnm').focus();
+}
+let started=false;
+async function start(){
+  if(started)return;started=true;
+  db=sdb;user=suser;me=session.user.id;
+  $('#who').textContent='👤 '+(myName||session.user.email);$('#logout').hidden=false;
+  let got=0;
+  ['events','winners','credits','batches','draws'].forEach(c=>{
+    db.collection(c).onSnapshot(snap=>{S[c]=snap.docs.map(d=>({...d.data(),id:d.id}));if(++got>=5||loaded)loaded=1;render()},
+      err=>{loaded=1;$('#view').innerHTML='<div class="msg">讀取失敗，請重新整理頁面或重新登入。</div>'});
+  });
+  render();
+  const timer=setTimeout(()=>{if(!loaded)$('#view').innerHTML='<div class="msg">連線較慢，資料還在載入，請稍候。</div>'},10000);
+  try{await loadAll();clearTimeout(timer);realtime()}catch(e){clearTimeout(timer);emitErr(e)}
+}
+$('#lfrm').addEventListener('submit',async e=>{
+  e.preventDefault();$('#lerr').textContent='';
+  if(!$('#lnmw').hidden){
+    const nm=$('#lnm').value.trim();if(!nm){$('#lerr').textContent='請填名字';return}
+    const {error}=await SB.from('profiles').upsert({id:session.user.id,name:nm});
+    if(error){$('#lerr').textContent='儲存失敗：'+error.message;return}
+    myName=nm;$('#login').classList.remove('on');start();return;
+  }
+  $('#lok').disabled=true;$('#lok').textContent='登入中…';
+  const {data,error}=await SB.auth.signInWithPassword({email:$('#lem').value.trim(),password:$('#lpw').value});
+  $('#lok').disabled=false;$('#lok').textContent='登入';
+  if(error){$('#lerr').textContent='帳號或密碼錯誤';return}
+  session=data.session;afterLogin();
+});
+$('#logout').addEventListener('click',async()=>{await SB.auth.signOut();location.reload()});
+(async()=>{
+  if(!SB){$('#who').textContent='尚未設定';$('#view').innerHTML='<div class="msg">網頁還沒設定資料庫：請在 index.html 最上面貼上 Supabase 的 Project URL 和 anon public key。</div>';return}
+  const {data}=await SB.auth.getSession();session=data.session;
+  if(session)afterLogin();else{$('#who').textContent='未登入';$('#view').innerHTML='<div class="msg">請先登入。</div>';$('#login').classList.add('on');setTimeout(()=>$('#lem').focus(),50)}
+})();
+}
+</script>
+</body>
+</html>
